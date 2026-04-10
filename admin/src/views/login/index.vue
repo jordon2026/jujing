@@ -229,8 +229,8 @@ onMounted(() => {
     }
     
     .captcha-image {
-      width: 120px;
-      height: 40px;
+      width: 160px;
+      height: 50px;
       border-radius: 4px;
       overflow: hidden;
       cursor: pointer;

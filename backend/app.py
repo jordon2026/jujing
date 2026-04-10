@@ -17,7 +17,10 @@ import time
 from werkzeug.security import generate_password_hash, check_password_hash
 
 app = Flask(__name__, static_folder='static', static_url_path='/static')
-CORS(app, supports_credentials=True)
+CORS(app, supports_credentials=True, expose_headers=['X-Captcha-ID'], 
+     origins=['http://www.jujingyun.com', 'http://jujingyun.com', 'http://localhost:5173'],
+     methods=['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+     allow_headers=['Content-Type', 'Authorization'])
 
 # 安全配置
 app.config['SECRET_KEY'] = os.environ.get('SECRET_KEY', 'jujing-secret-key-' + str(random.randint(100000, 999999)))
@@ -320,7 +323,7 @@ def generate_captcha_code(length=4):
 
 def create_captcha_image(code):
     """生成验证码图片"""
-    width, height = 120, 40
+    width, height = 160, 50
     image = Image.new('RGB', (width, height), (255, 255, 255))
     draw = ImageDraw.Draw(image)
     
@@ -338,14 +341,42 @@ def create_captcha_image(code):
         y = random.randint(0, height)
         draw.point((x, y), fill=(random.randint(100, 200), random.randint(100, 200), random.randint(100, 200)))
     
-    # 绘制文字
-    try:
-        font = ImageFont.truetype("arial.ttf", 24)
-    except:
-        font = ImageFont.load_default()
+    # 绘制文字，尝试多个字体路径（兼容不同服务器环境）
+    font = None
+    font_size = 30
+    font_paths = [
+        # CentOS 7 常见字体
+        "/usr/share/fonts/dejavu/DejaVuSans-Bold.ttf",
+        "/usr/share/fonts/dejavu/DejaVuSans.ttf",
+        "/usr/share/fonts/liberation/LiberationSans-Bold.ttf",
+        "/usr/share/fonts/liberation/LiberationSans-Regular.ttf",
+        # CentOS 7 urw-base35 字体
+        "/usr/share/fonts/urw-base35/NimbusSans-Bold.otf",
+        "/usr/share/fonts/urw-base35/NimbusSans-Regular.otf",
+        "/usr/share/fonts/urw-base35/NimbusMonoPS-Regular.otf",
+        "/usr/share/fonts/urw-base35/StandardSymbolsPS.t1",
+        # 中文字体
+        "/usr/share/fonts/google-noto/NotoSansCJK-Bold.ttc",
+        "/usr/share/fonts/chinese/MSYH.TTC",
+        # lyx 数学字体（服务器上存在）
+        "/usr/share/fonts/lyx/eufm10.ttf",
+        # fallback
+        "arial.ttf",
+    ]
+    for fp in font_paths:
+        try:
+            font = ImageFont.truetype(fp, font_size)
+            break
+        except:
+            continue
+    if not font:
+        try:
+            font = ImageFont.truetype("arial.ttf", font_size)
+        except:
+            font = ImageFont.load_default()
     
     for i, char in enumerate(code):
-        x = 20 + i * 25 + random.randint(-3, 3)
+        x = 15 + i * 35 + random.randint(-3, 3)
         y = 8 + random.randint(-3, 3)
         color = (random.randint(0, 100), random.randint(0, 100), random.randint(0, 100))
         draw.text((x, y), char, font=font, fill=color)
