@@ -1,4 +1,4 @@
-from flask import Flask, request, jsonify, send_file, session
+from flask import Flask, request, jsonify, send_file, session, Response
 from flask_cors import CORS
 from functools import wraps
 import jwt
@@ -10,10 +10,10 @@ import zipfile
 import random
 import string
 import re
-from PIL import Image, ImageDraw, ImageFont
 import io
 import hashlib
 import time
+import base64
 from werkzeug.security import generate_password_hash, check_password_hash
 
 app = Flask(__name__, static_folder='static', static_url_path='/static')
@@ -34,8 +34,56 @@ login_attempts = {}  # IP: {count, last_attempt, locked_until}
 MAX_LOGIN_ATTEMPTS = 5
 LOCKOUT_DURATION = 900  # 15分钟
 
-# 验证码存储
-captcha_store = {}  # captcha_id: {code, expires}
+# 验证码存储 - 使用文件存储，支持多 worker 共享
+CAPTCHA_FILE = os.path.join(os.path.dirname(__file__), 'data', 'captchas.json')
+CAPTCHA_EXPIRY = 300  # 5分钟
+
+def load_captchas():
+    """从文件加载验证码"""
+    try:
+        if os.path.exists(CAPTCHA_FILE):
+            with open(CAPTCHA_FILE, 'r', encoding='utf-8') as f:
+                return json.load(f)
+    except:
+        pass
+    return {}
+
+def save_captchas(captchas):
+    """保存验证码到文件"""
+    try:
+        os.makedirs(os.path.dirname(CAPTCHA_FILE), exist_ok=True)
+        with open(CAPTCHA_FILE, 'w', encoding='utf-8') as f:
+            json.dump(captchas, f, ensure_ascii=False)
+    except:
+        pass
+
+def get_captcha_from_store(captcha_id):
+    """从文件获取验证码"""
+    captchas = load_captchas()
+    return captchas.get(captcha_id)
+
+def save_captcha_to_store(captcha_id, data):
+    """保存验证码到文件"""
+    captchas = load_captchas()
+    captchas[captcha_id] = data
+    save_captchas(captchas)
+
+def delete_captcha_from_store(captcha_id):
+    """从文件删除验证码"""
+    captchas = load_captchas()
+    if captcha_id in captchas:
+        del captchas[captcha_id]
+        save_captchas(captchas)
+
+def cleanup_expired_captchas():
+    """清理过期的验证码"""
+    now = time.time()
+    captchas = load_captchas()
+    expired = [cid for cid, data in captchas.items() if now > data.get('expires', 0)]
+    for cid in expired:
+        del captchas[cid]
+    if expired:
+        save_captchas(captchas)
 
 # 请求频率限制
 request_limits = {}  # IP: {count, window_start}
@@ -88,10 +136,8 @@ def cleanup_limits():
     for ip in list(request_limits.keys()):
         if now - request_limits[ip]['window_start'] > RATE_LIMIT_WINDOW * 2:
             del request_limits[ip]
-    # 清理过期验证码
-    for captcha_id in list(captcha_store.keys()):
-        if now > captcha_store[captcha_id]['expires']:
-            del captcha_store[captcha_id]
+    # 清理过期验证码（文件方式）
+    cleanup_expired_captchas()
 
 DATA_DIR = os.path.join(os.path.dirname(__file__), 'data')
 os.makedirs(DATA_DIR, exist_ok=True)
@@ -316,72 +362,56 @@ def record_login_failure(ip):
     if login_attempts[ip]['count'] >= MAX_LOGIN_ATTEMPTS:
         login_attempts[ip]['locked_until'] = time.time() + LOCKOUT_DURATION
 
+
 # 生成验证码
 def generate_captcha_code(length=4):
     """生成随机验证码"""
     return ''.join(random.choices(string.ascii_uppercase + string.digits, k=length))
 
-def create_captcha_image(code):
-    """生成验证码图片"""
+def create_captcha_svg(code):
+    """生成SVG格式的验证码图片（无需Pillow）"""
     width, height = 160, 50
-    image = Image.new('RGB', (width, height), (255, 255, 255))
-    draw = ImageDraw.Draw(image)
     
-    # 添加干扰线
+    # 随机背景色和干扰
+    bg_color = (240, 245, 250)
+    line_color = (random.randint(150, 200), random.randint(150, 200), random.randint(150, 200))
+    
+    # 生成干扰线
+    lines = []
     for _ in range(5):
         x1 = random.randint(0, width)
         y1 = random.randint(0, height)
         x2 = random.randint(0, width)
         y2 = random.randint(0, height)
-        draw.line([(x1, y1), (x2, y2)], fill=(random.randint(100, 200), random.randint(100, 200), random.randint(100, 200)), width=1)
+        color = f"rgb({random.randint(100,200)},{random.randint(100,200)},{random.randint(100,200)})"
+        lines.append(f'<line x1="{x1}" y1="{y1}" x2="{x2}" y2="{y2}" stroke="{color}" stroke-width="1"/>')
     
-    # 添加干扰点
+    # 生成干扰点
+    dots = []
     for _ in range(30):
         x = random.randint(0, width)
         y = random.randint(0, height)
-        draw.point((x, y), fill=(random.randint(100, 200), random.randint(100, 200), random.randint(100, 200)))
+        color = f"rgb({random.randint(100,200)},{random.randint(100,200)},{random.randint(100,200)})"
+        dots.append(f'<circle cx="{x}" cy="{y}" r="1" fill="{color}"/>')
     
-    # 绘制文字，尝试多个字体路径（兼容不同服务器环境）
-    font = None
-    font_size = 30
-    font_paths = [
-        # CentOS 7 常见字体
-        "/usr/share/fonts/dejavu/DejaVuSans-Bold.ttf",
-        "/usr/share/fonts/dejavu/DejaVuSans.ttf",
-        "/usr/share/fonts/liberation/LiberationSans-Bold.ttf",
-        "/usr/share/fonts/liberation/LiberationSans-Regular.ttf",
-        # CentOS 7 urw-base35 字体
-        "/usr/share/fonts/urw-base35/NimbusSans-Bold.otf",
-        "/usr/share/fonts/urw-base35/NimbusSans-Regular.otf",
-        "/usr/share/fonts/urw-base35/NimbusMonoPS-Regular.otf",
-        "/usr/share/fonts/urw-base35/StandardSymbolsPS.t1",
-        # 中文字体
-        "/usr/share/fonts/google-noto/NotoSansCJK-Bold.ttc",
-        "/usr/share/fonts/chinese/MSYH.TTC",
-        # lyx 数学字体（服务器上存在）
-        "/usr/share/fonts/lyx/eufm10.ttf",
-        # fallback
-        "arial.ttf",
-    ]
-    for fp in font_paths:
-        try:
-            font = ImageFont.truetype(fp, font_size)
-            break
-        except:
-            continue
-    if not font:
-        try:
-            font = ImageFont.truetype("arial.ttf", font_size)
-        except:
-            font = ImageFont.load_default()
+    # 文字 - 简单排列
+    chars = list(code)
+    text_y = 35
+    texts = []
+    for i, char in enumerate(chars):
+        x = 20 + i * 35
+        color = f"rgb({random.randint(0,80)},{random.randint(50,120)},{random.randint(150,220)})"
+        rotate = random.randint(-20, 20)
+        texts.append(f'<text x="{x}" y="{text_y}" font-family="Arial Black, Arial, sans-serif" font-size="28" font-weight="bold" fill="{color}" transform="rotate({rotate},{x},{text_y})">{char}</text>')
     
-    for i, char in enumerate(code):
-        x = 15 + i * 35 + random.randint(-3, 3)
-        y = 8 + random.randint(-3, 3)
-        color = (random.randint(0, 100), random.randint(0, 100), random.randint(0, 100))
-        draw.text((x, y), char, font=font, fill=color)
-    
-    return image
+    svg = f'''<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}">
+        <rect width="100%" height="100%" fill="rgb{str(bg_color)}"/>
+        {''.join(lines)}
+        {''.join(dots)}
+        {''.join(texts)}
+    </svg>'''
+    return svg
+
 
 # 验证码相关API
 @app.route('/api/auth/captcha', methods=['GET'])
@@ -390,21 +420,23 @@ def get_captcha():
     captcha_id = hashlib.md5(str(time.time() + random.random()).encode()).hexdigest()[:16]
     code = generate_captcha_code()
     
-    # 存储验证码，5分钟有效
-    captcha_store[captcha_id] = {
+    # 存储验证码到文件（支持多 worker）
+    save_captcha_to_store(captcha_id, {
         'code': code.upper(),
-        'expires': time.time() + 300
-    }
+        'expires': time.time() + CAPTCHA_EXPIRY
+    })
     
-    # 生成图片
-    image = create_captcha_image(code)
-    buffer = io.BytesIO()
-    image.save(buffer, format='PNG')
-    buffer.seek(0)
+    # 生成SVG图片
+    svg_content = create_captcha_svg(code)
     
-    response = send_file(buffer, mimetype='image/png')
-    response.headers['X-Captcha-ID'] = captcha_id
-    return response
+    # 转为 base64 data URL，这样可以直接在 <img> 标签中显示
+    svg_base64 = base64.b64encode(svg_content.encode('utf-8')).decode('ascii')
+    data_url = f'data:image/svg+xml;base64,{svg_base64}'
+    
+    return jsonify({
+        'url': data_url,
+        'captchaId': captcha_id
+    })
 
 @app.route('/api/auth/captcha/verify', methods=['POST'])
 def verify_captcha():
@@ -416,19 +448,20 @@ def verify_captcha():
     if not captcha_id or not captcha_code:
         return error('验证码不能为空', 400)
     
-    if captcha_id not in captcha_store:
+    # 从文件读取验证码
+    stored = get_captcha_from_store(captcha_id)
+    if not stored:
         return error('验证码已过期，请重新获取', 400)
     
-    stored = captcha_store[captcha_id]
     if time.time() > stored['expires']:
-        del captcha_store[captcha_id]
+        delete_captcha_from_store(captcha_id)
         return error('验证码已过期，请重新获取', 400)
     
     if stored['code'] != captcha_code:
         return error('验证码错误', 400)
     
     # 验证成功后删除
-    del captcha_store[captcha_id]
+    delete_captcha_from_store(captcha_id)
     return success(message='验证码正确')
 
 # 认证相关
@@ -450,12 +483,13 @@ def login():
     if not captcha_id or not captcha_code:
         return error('请输入验证码', 400)
     
-    if captcha_id not in captcha_store:
+    # 从文件读取验证码（支持多 worker）
+    stored = get_captcha_from_store(captcha_id)
+    if not stored:
         return error('验证码已过期，请重新获取', 400)
     
-    stored = captcha_store[captcha_id]
     if time.time() > stored['expires']:
-        del captcha_store[captcha_id]
+        delete_captcha_from_store(captcha_id)
         return error('验证码已过期，请重新获取', 400)
     
     if stored['code'] != captcha_code:
@@ -463,7 +497,7 @@ def login():
         return error('验证码错误', 400)
     
     # 验证码正确，删除
-    del captcha_store[captcha_id]
+    delete_captcha_from_store(captcha_id)
     
     # 验证用户名密码
     if username == ADMIN_USER['username'] and password == ADMIN_USER['password']:

@@ -2417,28 +2417,33 @@
         let updateCount = 0;
         
         contactItems.forEach(item => {
-          const label = item.querySelector('.label');
-          const value = item.querySelector('.value');
-          if (label && value) {
-            const labelText = label.textContent;
+          const labelEl = item.querySelector('h4');
+          const valueEl = item.querySelector('p');
+          if (labelEl && valueEl) {
+            const labelText = labelEl.textContent;
             if (labelText.includes('地址')) {
-              value.textContent = data.address;
+              valueEl.textContent = data.address || '-';
               console.log('✅ 更新地址:', data.address);
               updateCount++;
             }
             if (labelText.includes('电话')) {
-              value.textContent = data.phone;
+              valueEl.textContent = data.phone || '-';
               console.log('✅ 更新电话:', data.phone);
               updateCount++;
             }
             if (labelText.includes('手机')) {
-              value.textContent = data.mobile;
+              valueEl.textContent = data.mobile || '-';
               console.log('✅ 更新手机:', data.mobile);
               updateCount++;
             }
             if (labelText.includes('邮箱')) {
-              value.textContent = data.email;
+              valueEl.textContent = data.email || '-';
               console.log('✅ 更新邮箱:', data.email);
+              updateCount++;
+            }
+            if (labelText.includes('公司名称')) {
+              valueEl.textContent = data.companyName || '-';
+              console.log('✅ 更新公司名称:', data.companyName);
               updateCount++;
             }
           }

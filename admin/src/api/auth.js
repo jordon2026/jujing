@@ -7,12 +7,9 @@ export const getCaptcha = () => {
       method: 'GET',
       credentials: 'include'
     })
-      .then(response => {
-        const captchaId = response.headers.get('X-Captcha-ID')
-        return response.blob().then(blob => {
-          const url = URL.createObjectURL(blob)
-          resolve({ url, captchaId })
-        })
+      .then(response => response.json())
+      .then(data => {
+        resolve({ url: data.url, captchaId: data.captchaId })
       })
       .catch(reject)
   })
