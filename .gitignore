@@ -52,3 +52,6 @@ admin.zip
 *.tmp
 *.bak
 *.swp
+
+# Admin deps (should never be tracked)
+admin/node_modules/
