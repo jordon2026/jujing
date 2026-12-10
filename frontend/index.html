@@ -130,6 +130,8 @@
       box-shadow: 0 0 16px var(--glow);
     }
     .logo span.brand { color: var(--primary); }
+    .logo-img { height: 56px; width: auto; object-fit: contain; }
+    .footer-brand .logo-img { height: 72px; }
     .nav-links {
       display: flex;
       gap: 32px;
@@ -1336,8 +1338,7 @@
 ============================================================ -->
 <nav class="navbar" id="navbar">
   <div class="logo">
-    <div class="logo-icon">JJ</div>
-    <span>聚景<span class="brand">科技</span></span>
+    <img class="logo-img" src="/logo.png" alt="聚景科技">
   </div>
   <ul class="nav-links" id="navMenu">
     <li><a href="#home">首页</a></li>
@@ -1924,8 +1925,7 @@
   <div class="footer-grid">
     <div class="footer-brand">
       <div class="logo">
-        <div class="logo-icon">JJ</div>
-        <span>聚景<span class="brand">科技</span></span>
+        <img class="logo-img" src="/logo.png" alt="聚景科技">
       </div>
       <p>北京聚景科技有限公司 — 专注网站建设，平台系统开发10年。致力于互联网品牌建设与网络营销，为客户提供综合性数字化创新服务。</p>
       <div class="social-links">
