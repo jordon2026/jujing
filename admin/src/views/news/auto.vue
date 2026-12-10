@@ -60,7 +60,7 @@
       <h4>定时任务</h4>
       <p class="hint">在宝塔「计划任务」中添加 Shell 脚本，按需设置执行频率：</p>
       <div class="cron-box">
-        <code>curl -s -X POST -H "X-Cron-Token: {{ config.cronToken }}" http://127.0.0.1/api/news/auto/cron</code>
+        <code>curl -s -X POST -H "X-Cron-Token: {{ config.cronToken }}" http://127.0.0.1:5000/api/news/auto/cron</code>
         <el-button size="small" @click="copyCron">复制</el-button>
       </div>
     </el-card>
@@ -131,7 +131,7 @@ const fetchNow = async () => {
 }
 
 const copyCron = async () => {
-  const cmd = `curl -s -X POST -H "X-Cron-Token: ${config.value.cronToken}" http://127.0.0.1/api/news/auto/cron`
+  const cmd = `curl -s -X POST -H "X-Cron-Token: ${config.value.cronToken}" http://127.0.0.1:5000/api/news/auto/cron`
   try {
     await navigator.clipboard.writeText(cmd)
     ElMessage.success('已复制')

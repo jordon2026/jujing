@@ -1,0 +1,1 @@
+import{r as c}from"./request-CTPYWXPq.js";const s=()=>new Promise((t,e)=>{fetch("/api/auth/captcha",{method:"GET",credentials:"include"}).then(a=>a.json()).then(a=>{t({url:a.url,captchaId:a.captchaId})}).catch(e)}),n=t=>c.post("/auth/login",t),o=t=>c.post("/auth/change-password",t);export{o as c,s as g,n as l};
