@@ -1,4 +1,4 @@
-from flask import Flask, request, jsonify, send_file, session, Response
+﻿from flask import Flask, request, jsonify, send_file, session, Response
 from flask_cors import CORS
 from functools import wraps
 import jwt
@@ -12,8 +12,13 @@ import string
 import re
 import io
 import hashlib
+import hmac
 import time
 import base64
+import html as html_mod
+import urllib.request
+import xml.etree.ElementTree as ET
+from email.utils import parsedate_to_datetime
 from werkzeug.security import generate_password_hash, check_password_hash
 
 app = Flask(__name__, static_folder='static', static_url_path='/static')
@@ -23,7 +28,7 @@ CORS(app, supports_credentials=True, expose_headers=['X-Captcha-ID'],
      allow_headers=['Content-Type', 'Authorization'])
 
 # 安全配置
-app.config['SECRET_KEY'] = os.environ.get('SECRET_KEY', 'jujing-secret-key-' + str(random.randint(100000, 999999)))
+app.config['SECRET_KEY'] = os.environ.get('SECRET_KEY', 'jujing-secret-key-2026-fixed')
 app.config['JSON_AS_ASCII'] = False
 app.config['SESSION_TYPE'] = 'filesystem'
 app.config['PERMANENT_SESSION_LIFETIME'] = datetime.timedelta(hours=1)
@@ -209,7 +214,7 @@ def init_data():
             'description': '聚景科技自公司创立至今，始终坚持从事网站定制，信息系统开发。公司总部位于北京，秉承实现全网价值营销的理念，以数据为核心，结合营销、内容、技术、研发多维度为客户提供综合性数字化创新服务，帮助传统企业实现"互联网+"转型升级。',
             'address': '北京市昌平区龙德紫金2号楼',
             'phone': '010-84818211',
-            'mobile': '131-4686-6478',
+            'mobile': '133-6540-9728',
             'email': 'admin@jujingyun.com',
             'zipCode': '102218'
         },
@@ -720,6 +725,176 @@ def delete_news(id):
     news = [n for n in news if n['id'] != id]
     write_json('news.json', news)
     return success(message='删除成功')
+
+# ==================== 新闻自动采集 ====================
+NEWS_AUTO_LOGS = os.path.join(DATA_DIR, 'news_auto_logs.json')
+
+def init_news_auto_config():
+    """首次运行时生成默认配置与 cron 专用令牌"""
+    if os.path.exists(os.path.join(DATA_DIR, 'news_auto_config.json')):
+        return
+    write_json('news_auto_config.json', {
+        'enabled': True,
+        'feeds': [
+            {'name': '36氪', 'url': 'https://www.36kr.com/feed', 'tag': '行业资讯', 'enabled': True},
+            {'name': 'OSCHINA', 'url': 'https://www.oschina.net/news/rss', 'tag': '技术动态', 'enabled': True},
+            {'name': 'IT之家', 'url': 'https://www.ithome.com/rss/', 'tag': '科技资讯', 'enabled': True},
+            {'name': '钛媒体', 'url': 'https://www.tmtpost.com/rss.xml', 'tag': '行业资讯', 'enabled': False},
+            {'name': 'InfoQ', 'url': 'https://www.infoq.cn/feed', 'tag': '技术动态', 'enabled': False}
+        ],
+        'keywords': '网站,小程序,APP,人工智能,AI,大模型,数字化,微信,云计算,开发,营销',
+        'maxPerFeed': 5,
+        'cronToken': os.urandom(16).hex()
+    })
+
+init_news_auto_config()
+
+def clean_rss_text(value):
+    """去掉 RSS 里的 HTML 标签并转义，防止外部内容注入页面"""
+    text = re.sub(r'<(script|style)[^>]*>.*?</\1>', ' ', value or '', flags=re.S | re.I)
+    text = re.sub(r'<[^>]+>', ' ', text)
+    text = html_mod.unescape(text)
+    return html_mod.escape(re.sub(r'\s+', ' ', text).strip())
+
+def parse_rss_date(value):
+    value = (value or '').strip()
+    try:
+        return parsedate_to_datetime(value).strftime('%Y-%m-%d')
+    except Exception:
+        pass
+    match = re.search(r'(\d{4})-(\d{1,2})-(\d{1,2})', value)
+    if match:
+        return f'{match.group(1)}-{int(match.group(2)):02d}-{int(match.group(3)):02d}'
+    return datetime.date.today().isoformat()
+
+def rss_child_text(item, tag):
+    for child in item:
+        if child.tag.split('}')[-1] == tag:
+            return (child.text or '').strip()
+    return ''
+
+def run_news_fetch(trigger):
+    """抓取 RSS 并直接发布到 news.json，按标题和原文链接去重"""
+    config = read_json('news_auto_config.json')
+    news = read_json('news.json')
+    seen_titles = {re.sub(r'\s+', '', n.get('title', '')).lower() for n in news}
+    seen_links = {n.get('link', '').strip().rstrip('/') for n in news if n.get('link')}
+    keywords = [k.strip().lower() for k in config.get('keywords', '').split(',') if k.strip()]
+    limit = max(1, min(int(config.get('maxPerFeed', 5)), 20))
+    base_id = max([n.get('id', 0) for n in news], default=0)
+    new_items, feed_results = [], []
+
+    for feed in config.get('feeds', []):
+        if not feed.get('enabled', True):
+            continue
+        name = feed.get('name', 'RSS')
+        count = 0
+        try:
+            req = urllib.request.Request(
+                feed['url'],
+                headers={'User-Agent': 'Mozilla/5.0 (compatible; JuJingNewsBot/1.0)'}
+            )
+            with urllib.request.urlopen(req, timeout=15) as response:
+                root = ET.fromstring(response.read())
+
+            for item in root.iter('item'):
+                if count >= limit:
+                    break
+                title = clean_rss_text(rss_child_text(item, 'title'))
+                link = rss_child_text(item, 'link') or rss_child_text(item, 'guid')
+                summary = clean_rss_text(rss_child_text(item, 'description') or rss_child_text(item, 'encoded'))[:180]
+                if not title or not link.startswith(('http://', 'https://')):
+                    continue
+                haystack = (title + ' ' + summary).lower()
+                if keywords and not any(k in haystack for k in keywords):
+                    continue
+                title_key = re.sub(r'\s+', '', title).lower()
+                link_key = link.strip().rstrip('/')
+                if title_key in seen_titles or link_key in seen_links:
+                    continue
+                seen_titles.add(title_key)
+                seen_links.add(link_key)
+
+                base_id += 1
+                new_items.append({
+                    'id': base_id,
+                    'title': title,
+                    'date': parse_rss_date(rss_child_text(item, 'pubDate')),
+                    'tag': feed.get('tag') or '行业资讯',
+                    'summary': summary,
+                    'content': f'{summary}\n\n来源：{name}\n原文链接：{link}',
+                    'source': name,
+                    'link': link,
+                    'sourceType': 'rss',
+                    'created_at': datetime.datetime.now().isoformat()
+                })
+                count += 1
+            feed_results.append({'name': name, 'count': count, 'status': 'ok'})
+        except Exception as exc:
+            feed_results.append({'name': name, 'count': 0, 'status': 'error', 'error': str(exc)[:200]})
+
+    if new_items:
+        new_items.sort(key=lambda x: x['date'], reverse=True)
+        write_json('news.json', new_items + news)
+
+    log = {
+        'time': datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
+        'trigger': trigger,
+        'published': len(new_items),
+        'feeds': feed_results
+    }
+    logs = []
+    if os.path.exists(NEWS_AUTO_LOGS):
+        try:
+            logs = read_json('news_auto_logs.json')
+        except Exception:
+            logs = []
+    write_json('news_auto_logs.json', ([log] + logs)[:100])
+    return {'published': len(new_items), 'feeds': feed_results, 'log': log}
+
+@app.route('/api/news/auto/config', methods=['GET'])
+@token_required
+def get_news_auto_config():
+    return success(read_json('news_auto_config.json'))
+
+@app.route('/api/news/auto/config', methods=['PUT'])
+@token_required
+def update_news_auto_config():
+    data = request.get_json() or {}
+    config = read_json('news_auto_config.json')
+    config['enabled'] = bool(data.get('enabled', config.get('enabled', True)))
+    config['feeds'] = data.get('feeds', config.get('feeds', []))
+    config['keywords'] = data.get('keywords', '')
+    config['maxPerFeed'] = max(1, min(int(data.get('maxPerFeed', 5)), 20))
+    write_json('news_auto_config.json', config)
+    add_operation_log('news_auto_config_update', 'news_auto')
+    return success(config, '保存成功')
+
+@app.route('/api/news/auto/fetch', methods=['POST'])
+@token_required
+def fetch_news_manual():
+    result = run_news_fetch('manual')
+    add_operation_log('news_auto_fetch', 'news_auto', details={'published': result['published']})
+    return success(result, f"抓取完成，新发布 {result['published']} 条")
+
+@app.route('/api/news/auto/cron', methods=['POST'])
+def fetch_news_cron():
+    config = read_json('news_auto_config.json')
+    token = request.headers.get('X-Cron-Token', '')
+    if not token or not hmac.compare_digest(token, config.get('cronToken', '')):
+        return error('Token无效', 401)
+    if not config.get('enabled', True):
+        return error('自动采集已关闭', 403)
+    result = run_news_fetch('cron')
+    return success(result, f"定时抓取完成，新发布 {result['published']} 条")
+
+@app.route('/api/news/auto/logs', methods=['GET'])
+@token_required
+def get_news_auto_logs():
+    logs = []
+    if os.path.exists(NEWS_AUTO_LOGS):
+        logs = read_json('news_auto_logs.json')
+    return success({'list': logs, 'total': len(logs)})
 
 # 关于我们
 @app.route('/api/about', methods=['GET'])

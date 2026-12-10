@@ -83,6 +83,7 @@ const menuItems = [
   { path: '/services', title: '服务管理', icon: 'Service' },
   { path: '/cases', title: '案例管理', icon: 'Briefcase' },
   { path: '/news', title: '新闻管理', icon: 'Document' },
+  { path: '/news-auto', title: '新闻采集', icon: 'Connection' },
   { path: '/about', title: '公司信息', icon: 'OfficeBuilding' },
   { path: '/contacts', title: '留言咨询', icon: 'Message' },
   { path: '/settings', title: '系统设置', icon: 'Setting' }

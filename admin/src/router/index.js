@@ -50,6 +50,12 @@ const routes = [
         meta: { title: '新闻管理', icon: 'Document' }
       },
       {
+        path: 'news-auto',
+        name: 'NewsAuto',
+        component: () => import('@/views/news/auto.vue'),
+        meta: { title: '新闻采集', icon: 'Connection' }
+      },
+      {
         path: 'about',
         name: 'About',
         component: () => import('@/views/about/index.vue'),

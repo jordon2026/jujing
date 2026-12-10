@@ -1,0 +1,1 @@
+import{r as s}from"./request-C31PJICs.js";const c=t=>s.get("/contacts",{params:t}),n=(t,a)=>s.put(`/contacts/${t}/status`,{status:a}),o=t=>s.delete(`/contacts/${t}`),r=()=>s.get("/contacts/stats");export{c as a,o as d,r as g,n as u};

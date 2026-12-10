@@ -42,6 +42,9 @@ migrate_sql_data.py
 update_image_paths.py
 test-api.html
 
+# Runtime config with cron token (generated on first start)
+backend/data/news_auto_config.json
+
 # Admin build artifacts (already built)
 admin.zip
 
