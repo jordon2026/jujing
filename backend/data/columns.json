@@ -11,17 +11,6 @@
     "updatedAt": "2026-04-05T00:07:51.967907"
   },
   {
-    "id": 2,
-    "name": "数据统计",
-    "code": "stats",
-    "type": "single",
-    "description": "首页数据统计展示",
-    "sort": 2,
-    "isShow": false,
-    "createdAt": "2026-04-04T23:06:02.905375",
-    "updatedAt": "2026-04-05T00:07:59.001182"
-  },
-  {
     "id": 3,
     "name": "服务介绍",
     "code": "services",
@@ -71,16 +60,5 @@
     "sort": 7,
     "isShow": true,
     "createdAt": "2026-04-04T23:06:02.905380"
-  },
-  {
-    "id": 8,
-    "name": "社会责任",
-    "code": "shzr",
-    "type": "list",
-    "description": "",
-    "sort": 1,
-    "isShow": false,
-    "createdAt": "2026-04-04T23:18:12.246659",
-    "updatedAt": "2026-04-05T00:08:44.979434"
   }
 ]
