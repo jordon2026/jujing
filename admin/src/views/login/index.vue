@@ -7,66 +7,75 @@
         <p>专注网站建设，平台系统开发10年</p>
       </div>
       
-      <el-form
-        ref="formRef"
-        :model="form"
-        :rules="rules"
-        class="login-form"
-        @keyup.enter="handleLogin"
-      >
-        <el-form-item prop="username">
-          <el-input
-            v-model="form.username"
-            placeholder="请输入用户名"
-            size="large"
-            :prefix-icon="User"
-          />
-        </el-form-item>
-        
-        <el-form-item prop="password">
-          <el-input
-            v-model="form.password"
-            type="password"
-            placeholder="请输入密码"
-            size="large"
-            :prefix-icon="Lock"
-            show-password
-          />
-        </el-form-item>
-        
-        <el-form-item prop="captchaCode">
-          <div class="captcha-row">
+      <!-- 纯 div 包裹，不使用 form 标签，彻底避免 Edge 表单提交问题 -->
+      <div class="login-form">
+        <el-form
+          ref="formRef"
+          :model="form"
+          :rules="rules"
+          @keyup.enter="handleLogin"
+          @submit.prevent
+          novalidate
+        >
+          <el-form-item prop="username">
             <el-input
-              v-model="form.captchaCode"
-              placeholder="请输入验证码"
+              v-model="form.username"
+              placeholder="请输入用户名"
               size="large"
-              :prefix-icon="Key"
-              class="captcha-input"
-              maxlength="4"
+              :prefix-icon="User"
             />
-            <div class="captcha-image" @click="refreshCaptcha">
-              <img v-if="captchaUrl" :src="captchaUrl" alt="验证码" />
-              <div v-else class="captcha-placeholder">点击获取</div>
+          </el-form-item>
+          
+          <el-form-item prop="password">
+            <el-input
+              v-model="form.password"
+              :type="showPwd ? 'text' : 'text'"
+              placeholder="请输入密码"
+              size="large"
+              :prefix-icon="Lock"
+              autocomplete="off"
+            >
+              <template #suffix>
+                <span class="pwd-toggle" @mousedown.prevent="showPwd = true" @mouseup.prevent="showPwd = false" @mouseleave.prevent="showPwd = false">
+                  <el-icon v-if="showPwd"><View /></el-icon>
+                  <el-icon v-else><Hide /></el-icon>
+                </span>
+              </template>
+            </el-input>
+          </el-form-item>
+          
+          <el-form-item prop="captchaCode">
+            <div class="captcha-row">
+              <el-input
+                v-model="form.captchaCode"
+                placeholder="请输入验证码"
+                size="large"
+                :prefix-icon="Key"
+                class="captcha-input"
+                maxlength="4"
+                autocomplete="off"
+              />
+              <div class="captcha-image" @click="refreshCaptcha">
+                <img v-if="captchaUrl" :src="captchaUrl" alt="验证码" />
+                <div v-else class="captcha-placeholder">点击获取</div>
+              </div>
             </div>
-          </div>
-        </el-form-item>
-        
-        <el-form-item>
-          <el-button
-            type="primary"
-            size="large"
-            class="login-btn"
-            :loading="loading"
-            @click="handleLogin"
-          >
-            登录
-          </el-button>
-        </el-form-item>
-      </el-form>
-      
-      <div class="login-tips">
-        <p>默认账号：admin / 密码：admin123</p>
+          </el-form-item>
+          
+          <el-form-item>
+            <el-button
+              type="primary"
+              size="large"
+              class="login-btn"
+              :loading="loading"
+              @click="handleLogin"
+            >
+              登录
+            </el-button>
+          </el-form-item>
+        </el-form>
       </div>
+      
     </div>
   </div>
 </template>
@@ -75,7 +84,7 @@
 import { ref, reactive, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { User, Lock, Key } from '@element-plus/icons-vue'
+import { User, Lock, Key, View, Hide } from '@element-plus/icons-vue'
 import { useUserStore } from '@/stores/user'
 import { login, getCaptcha } from '@/api/auth'
 
@@ -83,6 +92,7 @@ const router = useRouter()
 const userStore = useUserStore()
 const formRef = ref()
 const loading = ref(false)
+const showPwd = ref(false)
 const captchaUrl = ref('')
 const captchaId = ref('')
 
@@ -121,27 +131,39 @@ const refreshCaptcha = async () => {
 const handleLogin = async () => {
   const valid = await formRef.value?.validate().catch(() => false)
   if (!valid) return
-  
+
   if (!captchaId.value) {
     ElMessage.warning('请先获取验证码')
     return
   }
-  
+
+  // 保存当前表单数据，防止被清空
+  const formData = {
+    username: form.username,
+    password: form.password,
+    captchaCode: form.captchaCode
+  }
+
   loading.value = true
   try {
     const res = await login({
-      username: form.username,
-      password: form.password,
+      username: formData.username,
+      password: formData.password,
       captchaId: captchaId.value,
-      captchaCode: form.captchaCode
+      captchaCode: formData.captchaCode
     })
     userStore.setToken(res.token)
     userStore.setUserInfo(res.user)
     ElMessage.success('登录成功')
     router.push('/')
   } catch (error) {
+    // 显示具体错误信息
+    ElMessage.error(error.message || '登录失败，请重试')
     // 登录失败后刷新验证码
     refreshCaptcha()
+    // 恢复表单数据（Edge浏览器兼容）
+    form.username = formData.username
+    form.password = formData.password
   } finally {
     loading.value = false
   }
@@ -220,6 +242,16 @@ onMounted(() => {
 }
 
 .login-form {
+  .pwd-toggle {
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    color: #909399;
+    &:hover {
+      color: #1890ff;
+    }
+  }
+
   .captcha-row {
     display: flex;
     gap: 12px;
@@ -270,13 +302,4 @@ onMounted(() => {
   }
 }
 
-.login-tips {
-  margin-top: 24px;
-  text-align: center;
-  
-  p {
-    font-size: 12px;
-    color: #8c8c8c;
-  }
-}
 </style>
