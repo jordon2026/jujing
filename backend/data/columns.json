@@ -52,12 +52,22 @@
     "createdAt": "2026-04-04T23:06:02.905379"
   },
   {
+    "id": 8,
+    "name": "问答",
+    "code": "faq",
+    "type": "single",
+    "description": "客户常见问题解答",
+    "sort": 7,
+    "isShow": true,
+    "createdAt": "2026-12-12T18:58:00"
+  },
+  {
     "id": 7,
     "name": "联系我们",
     "code": "contact",
     "type": "single",
     "description": "联系方式和咨询表单",
-    "sort": 7,
+    "sort": 8,
     "isShow": true,
     "createdAt": "2026-04-04T23:06:02.905380"
   }
